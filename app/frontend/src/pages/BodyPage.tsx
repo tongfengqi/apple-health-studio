@@ -314,7 +314,7 @@ export function BodyPage({ range, theme, onDataChanged }: BodyPageProps) {
       <div className="grid-4">
         <MetricCard
           icon={<Scale size={15} color="var(--accent-body)" />}
-          label="体重"
+          label={`体重 · ${latest?.day ?? "--"}`}
           accentColor="var(--accent-body)"
           value={latest ? latest.weight_kg.toFixed(2) : "--"}
           unit="kg"

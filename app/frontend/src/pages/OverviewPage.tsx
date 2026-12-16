@@ -234,7 +234,7 @@ export function OverviewPage({ range, theme, onNavigate }: OverviewPageProps) {
         <div onClick={() => onNavigate("body")} style={{ cursor: "pointer" }}>
           <MetricCard
             icon={<Scale size={15} color="var(--accent-body)" />}
-            label="体重"
+            label={`体重 · ${bLatest?.day ?? "--"}`}
             accentColor="var(--accent-body)"
             value={bLatest ? bLatest.weight_kg.toFixed(2) : "--"}
             unit="kg"
@@ -248,13 +248,13 @@ export function OverviewPage({ range, theme, onNavigate }: OverviewPageProps) {
         <div onClick={() => onNavigate("sleep")} style={{ cursor: "pointer" }}>
           <MetricCard
             icon={<Moon size={15} color="var(--accent-sleep)" />}
-            label="睡眠"
+            label={`睡眠 · 截至 ${slLatest?.day ?? "--"}`}
             accentColor="var(--accent-sleep)"
             value={sleep.avg_hours ? sleep.avg_hours.toFixed(2) : "--"}
             unit="h"
             badge={`均分 ${sleep.avg_score?.toFixed(0) ?? "--"}`}
             badgeTone={sleep.avg_score >= 78 ? "blue" : "amber"}
-            footerLeft={`昨夜 ${slLatest ? (slLatest.total_sleep_min / 60).toFixed(2) : "--"}h`}
+            footerLeft={`最近 ${slLatest?.day?.slice(5) ?? "--"} · ${slLatest ? (slLatest.total_sleep_min / 60).toFixed(2) : "--"}h`}
             footerRight={`效率 ${sleep.avg_efficiency?.toFixed(1) ?? "--"}%`}
           />
         </div>
@@ -262,7 +262,7 @@ export function OverviewPage({ range, theme, onNavigate }: OverviewPageProps) {
         <div onClick={() => onNavigate("stress")} style={{ cursor: "pointer" }}>
           <MetricCard
             icon={<Activity size={15} color="var(--accent-stress)" />}
-            label="压力指数"
+            label={`压力指数 · ${sLatest?.day ?? "--"}`}
             accentColor="var(--accent-stress)"
             value={sLatest ? sLatest.stress_score.toFixed(1) : "--"}
             unit="/ 100"

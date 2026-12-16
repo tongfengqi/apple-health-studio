@@ -345,7 +345,7 @@ export function StressPage({ range, theme }: StressPageProps) {
       <div className="grid-4">
         <MetricCard
           icon={<Activity size={15} color="var(--accent-stress)" />}
-          label="今日压力"
+          label="最新压力"
           accentColor="var(--accent-stress)"
           value={latest ? latest.stress_score.toFixed(1) : "--"}
           unit="/ 100"
