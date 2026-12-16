@@ -1,0 +1,39 @@
+# Personal Apple Health exports & local database (NEVER commit!)
+data/
+导出/
+导出.zip
+export/
+export.zip
+apple_health_export/
+*.db
+*.db-wal
+*.db-shm
+*.xml
+*.zip
+*.gpx
+*.csv
+*.log
+
+# Machine-specific Windows launchers & shortcuts
+*.lnk
+启动脉迹健康.vbs
+启动脉迹健康 (调试模式).bat
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Frontend build & dependencies
+app/frontend/node_modules/
+app/frontend/dist/
+app/frontend/.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
