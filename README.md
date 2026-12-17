@@ -16,7 +16,7 @@ Built for speed, privacy, and long-term personal tracking — all data stays 100
 
 ## Tech Stack
 
-- **Desktop Shell**: PySide6 (`QMainWindow` + `QWebEngineView` + `QWebChannel`)
+- **Desktop Shell**: Chrome / Edge `--app` standalone window (default, fast startup, dedicated profile, auto-exit backend on close) with optional `--mode=qt` PySide6 fallback
 - **Backend & Analytics**: Python 3.11+, FastAPI, Uvicorn, SQLite (WAL), NumPy
 - **Frontend**: React 19, TypeScript, Vite, Apache ECharts, Lucide Icons, bundled `@fontsource` typography (100% offline)
 

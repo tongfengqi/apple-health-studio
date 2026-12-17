@@ -1,10 +1,12 @@
-"""Standalone PySide6 desktop shell for 脉迹 Vitalis (instant-window parallel boot)."""
+"""Ultra-fast standalone desktop launcher for 脉迹 Vitalis (Chrome/Edge --app mode + optional Qt fallback)."""
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -18,6 +20,7 @@ ROOT_DIR = APP_DIR.parent
 DATA_DIR = ROOT_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 LOG_PATH = DATA_DIR / "desktop.log"
+PROFILE_DIR = DATA_DIR / "browser_profile"
 
 _conda_root = Path(sys.prefix)
 _extra_paths = [
@@ -27,7 +30,7 @@ _extra_paths = [
 ]
 os.environ["PATH"] = os.pathsep.join(_extra_paths + [os.environ.get("PATH", "")])
 
-# 2. Under pythonw.exe, sys.stdout and sys.stderr are None, which crashes uvicorn logging!
+# 2. Under pythonw.exe, sys.stdout and sys.stderr are None, which crashes uvicorn logging
 if sys.stdout is None or sys.stderr is None:
     _log_stream = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
     if sys.stdout is None:
@@ -56,248 +59,138 @@ def _show_fatal_error(msg: str) -> None:
         pass
 
 
-# Import ONLY lightweight QtWidgets first so the native window appears in ~250ms!
-from PySide6.QtCore import QObject, QPointF, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (
-    QApplication,
-    QFileDialog,
-    QLabel,
-    QMainWindow,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
-)
-
-
 def _find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
 
 
-def _wait_for_port(port: int, timeout: float = 15.0) -> bool:
+def _wait_for_port(port: int, timeout: float = 12.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.2):
                 return True
         except OSError:
-            time.sleep(0.03)
+            time.sleep(0.025)
     return False
 
 
-def _create_app_pixmap(size: int = 128) -> QPixmap:
-    pix = QPixmap(size, size)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-    grad = QLinearGradient(0, 0, size, size)
-    grad.setColorAt(0.0, QColor("#0d9488"))
-    grad.setColorAt(1.0, QColor("#0284c7"))
-    p.setBrush(grad)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.drawRoundedRect(6, 6, size - 12, size - 12, 28, 28)
-
-    pen = QPen(QColor("#ffffff"))
-    pen.setWidthF(8.5)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-
-    path = QPainterPath()
-    pts = [
-        (22, 68),
-        (40, 68),
-        (50, 42),
-        (62, 92),
-        (75, 32),
-        (87, 74),
-        (96, 64),
-        (106, 64),
+def _find_chromium_browser() -> Optional[str]:
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        Path(pf) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(pf86) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        Path(local_app) / "Google" / "Chrome" / "Application" / "chrome.exe" if local_app else Path(""),
+        Path(pf86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(pf) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
     ]
-    path.moveTo(QPointF(*pts[0]))
-    for x, y in pts[1:]:
-        path.lineTo(QPointF(x, y))
-    p.drawPath(path)
-    p.end()
-    return pix
+    for c in candidates:
+        if c and c.is_file():
+            return str(c)
+    return None
 
 
-def _create_app_icon() -> QIcon:
-    ico_path = APP_DIR / "vitalis.ico"
-    if ico_path.exists():
-        return QIcon(str(ico_path))
-    pix = _create_app_pixmap(128)
+def _start_server():
+    import uvicorn
+    from backend.server import app as fastapi_app
+
+    port = _find_free_port()
+    config = uvicorn.Config(
+        fastapi_app,
+        host="127.0.0.1",
+        port=port,
+        log_config=None,
+        log_level="warning",
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    threading.Thread(target=server.run, daemon=True).start()
+    if not _wait_for_port(port):
+        raise RuntimeError("本地健康数据服务启动超时")
+    return server, f"http://127.0.0.1:{port}/"
+
+
+def _run_browser_app_mode() -> int:
+    browser = _find_chromium_browser()
+    if not browser:
+        return _run_qt_fallback()
+
+    server, url = _start_server()
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        browser,
+        f"--app={url}",
+        f"--user-data-dir={PROFILE_DIR}",
+        "--window-size=1380,880",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-features=Translate",
+    ]
+    proc = subprocess.Popen(cmd, cwd=str(ROOT_DIR))
     try:
-        pix.save(str(ico_path), "ICO")
-    except Exception:
-        pass
-    return QIcon(pix)
+        proc.wait()
+    finally:
+        server.should_exit = True
+    return 0
 
 
-class DesktopBridge(QObject):
-    def __init__(self, parent: QMainWindow) -> None:
-        super().__init__(parent)
-        self._parent = parent
+def _run_qt_fallback() -> int:
+    from PySide6.QtCore import QObject, QUrl, Slot
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWebChannel import QWebChannel
+    from PySide6.QtWebEngineCore import QWebEngineSettings
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
 
-    @Slot(result=str)
-    def selectHealthArchive(self) -> str:
-        start_dir = str(ROOT_DIR)
-        path, _ = QFileDialog.getOpenFileName(
-            self._parent,
-            "选择苹果健康导出包 (导出.zip 或 导出.xml)",
-            start_dir,
-            "Apple Health 导出文件 (*.zip *.xml);;所有文件 (*.*)",
-        )
-        return path or ""
+    server, url = _start_server()
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    qt_app = QApplication(sys.argv)
+    qt_app.setApplicationName("脉迹 Vitalis")
+    ico_path = APP_DIR / "vitalis.ico"
+    if ico_path.is_file():
+        qt_app.setWindowIcon(QIcon(str(ico_path)))
 
+    class Bridge(QObject):
+        def __init__(self, parent: QMainWindow) -> None:
+            super().__init__(parent)
+            self._parent = parent
 
-class _BootSignals(QObject):
-    server_ready = Signal(str)
-    server_failed = Signal(str)
-
-
-class VitalisMainWindow(QMainWindow):
-    def __init__(self) -> None:
-        super().__init__()
-        self._server = None
-        self._url: Optional[str] = None
-        self.web = None
-        self.channel = None
-        self.bridge = DesktopBridge(self)
-        self._signals = _BootSignals()
-        self._signals.server_ready.connect(self._on_server_ready)
-        self._signals.server_failed.connect(self._on_server_failed)
-
-        self.setWindowTitle("脉迹 Vitalis — 个人生理健康分析工作台")
-        self.setWindowIcon(_create_app_icon())
-        self.resize(1380, 880)
-        self.setMinimumSize(1020, 660)
-
-        self._stack = QStackedWidget(self)
-        self._splash = self._build_splash()
-        self._stack.addWidget(self._splash)
-        self.setCentralWidget(self._stack)
-
-        # Start backend boot thread immediately; init WebEngine after first splash paint!
-        threading.Thread(target=self._boot_backend_thread, daemon=True).start()
-        QTimer.singleShot(80, self._init_webengine)
-
-    def _build_splash(self) -> QWidget:
-        w = QWidget(self)
-        w.setStyleSheet("background-color: #f5f7fa;")
-        lay = QVBoxLayout(w)
-        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.setSpacing(14)
-
-        icon_lbl = QLabel(w)
-        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_lbl.setPixmap(_create_app_pixmap(64))
-
-        title_lbl = QLabel("脉迹 Vitalis", w)
-        title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tf = QFont("Microsoft YaHei UI", 18, QFont.Weight.Bold)
-        title_lbl.setFont(tf)
-        title_lbl.setStyleSheet("color: #0f172a;")
-
-        self._status_lbl = QLabel("正在启动本地健康数据引擎...", w)
-        self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sf = QFont("Microsoft YaHei UI", 10)
-        self._status_lbl.setFont(sf)
-        self._status_lbl.setStyleSheet("color: #64748b;")
-
-        lay.addWidget(icon_lbl)
-        lay.addWidget(title_lbl)
-        lay.addWidget(self._status_lbl)
-        return w
-
-    def _boot_backend_thread(self) -> None:
-        try:
-            import uvicorn
-            from backend.server import app as fastapi_app
-
-            port = _find_free_port()
-            config = uvicorn.Config(
-                fastapi_app,
-                host="127.0.0.1",
-                port=port,
-                log_config=None,
-                log_level="warning",
-                access_log=False,
+        @Slot(result=str)
+        def selectHealthArchive(self) -> str:
+            path, _ = QFileDialog.getOpenFileName(
+                self._parent,
+                "选择苹果健康导出包 (导出.zip 或 导出.xml)",
+                str(ROOT_DIR),
+                "Apple Health 导出文件 (*.zip *.xml);;所有文件 (*.*)",
             )
-            server = uvicorn.Server(config)
-            self._server = server
-            threading.Thread(target=server.run, daemon=True).start()
-            if not _wait_for_port(port):
-                raise RuntimeError("本地数据服务端口启动超时")
-            self._signals.server_ready.emit(f"http://127.0.0.1:{port}/")
-        except Exception:
-            self._signals.server_failed.emit(traceback.format_exc())
+            return path or ""
 
-    def _init_webengine(self) -> None:
-        try:
-            from PySide6.QtWebChannel import QWebChannel
-            from PySide6.QtWebEngineCore import QWebEngineSettings
-            from PySide6.QtWebEngineWidgets import QWebEngineView
-
-            web = QWebEngineView(self)
-            settings = web.settings()
-            settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
-            settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
-
-            channel = QWebChannel(web.page())
-            channel.registerObject("vitalisBridge", self.bridge)
-            web.page().setWebChannel(channel)
-            web.loadFinished.connect(self._on_page_loaded)
-
-            self.web = web
-            self.channel = channel
-            self._stack.addWidget(web)
-
-            if self._url:
-                self.web.setUrl(QUrl(self._url))
-        except Exception:
-            self._on_server_failed(traceback.format_exc())
-
-    def _on_server_ready(self, url: str) -> None:
-        self._url = url
-        if self.web is not None:
-            self.web.setUrl(QUrl(url))
-
-    def _on_page_loaded(self, ok: bool) -> None:
-        if ok and self.web is not None:
-            self._stack.setCurrentWidget(self.web)
-
-    def _on_server_failed(self, tb: str) -> None:
-        self._status_lbl.setText("启动失败，请查看 data\\desktop.log")
-        _show_fatal_error(tb)
-
-    def closeEvent(self, event) -> None:  # type: ignore[override]
-        if self._server is not None:
-            self._server.should_exit = True
-        super().closeEvent(event)
+    win = QMainWindow()
+    win.setWindowTitle("脉迹 Vitalis — 个人生理健康分析工作台")
+    win.resize(1380, 880)
+    web = QWebEngineView(win)
+    web.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+    ch = QWebChannel(web.page())
+    ch.registerObject("vitalisBridge", Bridge(win))
+    web.page().setWebChannel(ch)
+    web.setUrl(QUrl(url))
+    win.setCentralWidget(web)
+    win.showNormal()
+    code = qt_app.exec()
+    server.should_exit = True
+    return code
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="脉迹 Vitalis Desktop Launcher")
+    parser.add_argument("--mode", choices=["app", "qt"], default="app", help="app=Chrome/Edge --app (fast), qt=PySide6")
+    args, _ = parser.parse_known_args()
     try:
-        os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
-        qt_app = QApplication(sys.argv)
-        qt_app.setApplicationName("脉迹 Vitalis")
-        qt_app.setOrganizationName("Vitalis")
-        qt_app.setWindowIcon(_create_app_icon())
-
-        win = VitalisMainWindow()
-        win.showNormal()
-        win.raise_()
-        win.activateWindow()
-        qt_app.processEvents()
-
-        exit_code = qt_app.exec()
-        if win._server is not None:
-            win._server.should_exit = True
-        sys.exit(exit_code)
+        code = _run_qt_fallback() if args.mode == "qt" else _run_browser_app_mode()
+        sys.exit(code)
     except Exception:
         _show_fatal_error(traceback.format_exc())
         sys.exit(1)

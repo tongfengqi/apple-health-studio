@@ -25,7 +25,7 @@ This file gives any AI coding agent full context to safely maintain, extend, and
 ├── .gitignore                     # Strictly excludes all personal health exports & SQLite DB
 ├── data/                          # [GITIGNORED] vitalis.db (SQLite WAL) & desktop.log
 └── app/
-    ├── desktop.py                 # PySide6 QMainWindow + QWebEngineView + QWebChannel + embedded uvicorn
+    ├── desktop.py                 # Fast Chrome/Edge --app launcher (default) + optional --mode=qt PySide6 fallback
     ├── cli_import.py              # CLI importer & DB integrity verifier
     ├── vitalis.ico                # App icon
     ├── backend/

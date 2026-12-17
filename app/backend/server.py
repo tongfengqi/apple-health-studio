@@ -1379,6 +1379,15 @@ def api_export_csv(table: str) -> StreamingResponse:
         conn.close()
 
 
+# Serve custom app icon for browser --app mode taskbar/titlebar
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon() -> FileResponse:
+    ico = Path(__file__).resolve().parent.parent / "vitalis.ico"
+    if ico.is_file():
+        return FileResponse(str(ico), media_type="image/x-icon")
+    raise HTTPException(status_code=404, detail="favicon not found")
+
+
 # Serve built React SPA dynamically so importing server before build still works
 @app.get("/{full_path:path}", include_in_schema=False)
 def serve_spa(full_path: str) -> FileResponse:
