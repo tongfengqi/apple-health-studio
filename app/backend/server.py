@@ -57,9 +57,15 @@ app.add_middleware(
 )
 
 
+_DB_INITIALIZED = False
+
+
 def _db() -> sqlite3.Connection:
+    global _DB_INITIALIZED
     conn = get_connection(readonly=False)
-    init_db(conn)
+    if not _DB_INITIALIZED:
+        init_db(conn)
+        _DB_INITIALIZED = True
     return conn
 
 

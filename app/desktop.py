@@ -1,4 +1,4 @@
-"""Standalone PySide6 desktop shell for 脉迹 Vitalis (safe under pythonw.exe)."""
+"""Standalone PySide6 desktop shell for 脉迹 Vitalis (instant-window parallel boot)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from typing import Optional
 
 # 1. Ensure Miniconda DLL paths are present even when launched directly from Explorer
 APP_DIR = Path(__file__).resolve().parent
@@ -55,15 +56,18 @@ def _show_fatal_error(msg: str) -> None:
         pass
 
 
-from PySide6.QtCore import QObject, QPointF, Qt, QUrl, Slot
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWebEngineCore import QWebEngineSettings
-from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
-import uvicorn
-
-from backend.server import app as fastapi_app
+# Import ONLY lightweight QtWidgets first so the native window appears in ~250ms!
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QLabel,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 def _find_free_port() -> int:
@@ -72,14 +76,15 @@ def _find_free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _wait_for_port(port: int, timeout: float = 10.0) -> None:
+def _wait_for_port(port: int, timeout: float = 15.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.25):
-                return
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return True
         except OSError:
-            time.sleep(0.05)
+            time.sleep(0.03)
+    return False
 
 
 def _create_app_pixmap(size: int = 128) -> QPixmap:
@@ -121,13 +126,14 @@ def _create_app_pixmap(size: int = 128) -> QPixmap:
 
 
 def _create_app_icon() -> QIcon:
-    pix = _create_app_pixmap(128)
     ico_path = APP_DIR / "vitalis.ico"
-    if not ico_path.exists():
-        try:
-            pix.save(str(ico_path), "ICO")
-        except Exception:
-            pass
+    if ico_path.exists():
+        return QIcon(str(ico_path))
+    pix = _create_app_pixmap(128)
+    try:
+        pix.save(str(ico_path), "ICO")
+    except Exception:
+        pass
     return QIcon(pix)
 
 
@@ -148,65 +154,149 @@ class DesktopBridge(QObject):
         return path or ""
 
 
+class _BootSignals(QObject):
+    server_ready = Signal(str)
+    server_failed = Signal(str)
+
+
 class VitalisMainWindow(QMainWindow):
-    def __init__(self, url: str, server: uvicorn.Server) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self._server = server
+        self._server = None
+        self._url: Optional[str] = None
+        self.web = None
+        self.channel = None
+        self.bridge = DesktopBridge(self)
+        self._signals = _BootSignals()
+        self._signals.server_ready.connect(self._on_server_ready)
+        self._signals.server_failed.connect(self._on_server_failed)
+
         self.setWindowTitle("脉迹 Vitalis — 个人生理健康分析工作台")
         self.setWindowIcon(_create_app_icon())
         self.resize(1380, 880)
         self.setMinimumSize(1020, 660)
 
-        self.web = QWebEngineView(self)
-        settings = self.web.settings()
-        settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
-        settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
+        self._stack = QStackedWidget(self)
+        self._splash = self._build_splash()
+        self._stack.addWidget(self._splash)
+        self.setCentralWidget(self._stack)
 
-        self.channel = QWebChannel(self.web.page())
-        self.bridge = DesktopBridge(self)
-        self.channel.registerObject("vitalisBridge", self.bridge)
-        self.web.page().setWebChannel(self.channel)
+        # Start backend boot thread immediately; init WebEngine after first splash paint!
+        threading.Thread(target=self._boot_backend_thread, daemon=True).start()
+        QTimer.singleShot(80, self._init_webengine)
 
-        self.web.setUrl(QUrl(url))
-        self.setCentralWidget(self.web)
+    def _build_splash(self) -> QWidget:
+        w = QWidget(self)
+        w.setStyleSheet("background-color: #f5f7fa;")
+        lay = QVBoxLayout(w)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.setSpacing(14)
+
+        icon_lbl = QLabel(w)
+        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_lbl.setPixmap(_create_app_pixmap(64))
+
+        title_lbl = QLabel("脉迹 Vitalis", w)
+        title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tf = QFont("Microsoft YaHei UI", 18, QFont.Weight.Bold)
+        title_lbl.setFont(tf)
+        title_lbl.setStyleSheet("color: #0f172a;")
+
+        self._status_lbl = QLabel("正在启动本地健康数据引擎...", w)
+        self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sf = QFont("Microsoft YaHei UI", 10)
+        self._status_lbl.setFont(sf)
+        self._status_lbl.setStyleSheet("color: #64748b;")
+
+        lay.addWidget(icon_lbl)
+        lay.addWidget(title_lbl)
+        lay.addWidget(self._status_lbl)
+        return w
+
+    def _boot_backend_thread(self) -> None:
+        try:
+            import uvicorn
+            from backend.server import app as fastapi_app
+
+            port = _find_free_port()
+            config = uvicorn.Config(
+                fastapi_app,
+                host="127.0.0.1",
+                port=port,
+                log_config=None,
+                log_level="warning",
+                access_log=False,
+            )
+            server = uvicorn.Server(config)
+            self._server = server
+            threading.Thread(target=server.run, daemon=True).start()
+            if not _wait_for_port(port):
+                raise RuntimeError("本地数据服务端口启动超时")
+            self._signals.server_ready.emit(f"http://127.0.0.1:{port}/")
+        except Exception:
+            self._signals.server_failed.emit(traceback.format_exc())
+
+    def _init_webengine(self) -> None:
+        try:
+            from PySide6.QtWebChannel import QWebChannel
+            from PySide6.QtWebEngineCore import QWebEngineSettings
+            from PySide6.QtWebEngineWidgets import QWebEngineView
+
+            web = QWebEngineView(self)
+            settings = web.settings()
+            settings.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+            settings.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
+
+            channel = QWebChannel(web.page())
+            channel.registerObject("vitalisBridge", self.bridge)
+            web.page().setWebChannel(channel)
+            web.loadFinished.connect(self._on_page_loaded)
+
+            self.web = web
+            self.channel = channel
+            self._stack.addWidget(web)
+
+            if self._url:
+                self.web.setUrl(QUrl(self._url))
+        except Exception:
+            self._on_server_failed(traceback.format_exc())
+
+    def _on_server_ready(self, url: str) -> None:
+        self._url = url
+        if self.web is not None:
+            self.web.setUrl(QUrl(url))
+
+    def _on_page_loaded(self, ok: bool) -> None:
+        if ok and self.web is not None:
+            self._stack.setCurrentWidget(self.web)
+
+    def _on_server_failed(self, tb: str) -> None:
+        self._status_lbl.setText("启动失败，请查看 data\\desktop.log")
+        _show_fatal_error(tb)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
-        self._server.should_exit = True
+        if self._server is not None:
+            self._server.should_exit = True
         super().closeEvent(event)
 
 
 def main() -> None:
     try:
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
-        port = _find_free_port()
-
-        # Pass log_config=None so uvicorn never touches sys.stdout.isatty() under pythonw.exe
-        config = uvicorn.Config(
-            fastapi_app,
-            host="127.0.0.1",
-            port=port,
-            log_config=None,
-            log_level="warning",
-            access_log=False,
-        )
-        server = uvicorn.Server(config)
-        srv_thread = threading.Thread(target=server.run, daemon=True)
-        srv_thread.start()
-        _wait_for_port(port)
-
         qt_app = QApplication(sys.argv)
         qt_app.setApplicationName("脉迹 Vitalis")
         qt_app.setOrganizationName("Vitalis")
-        icon = _create_app_icon()
-        qt_app.setWindowIcon(icon)
+        qt_app.setWindowIcon(_create_app_icon())
 
-        win = VitalisMainWindow(f"http://127.0.0.1:{port}/", server)
+        win = VitalisMainWindow()
         win.showNormal()
         win.raise_()
         win.activateWindow()
+        qt_app.processEvents()
 
         exit_code = qt_app.exec()
-        server.should_exit = True
+        if win._server is not None:
+            win._server.should_exit = True
         sys.exit(exit_code)
     except Exception:
         _show_fatal_error(traceback.format_exc())
