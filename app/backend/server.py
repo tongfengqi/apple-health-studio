@@ -1311,9 +1311,16 @@ def api_datahub_summary() -> Dict[str, Any]:
         conn.close()
 
 
-def _start_background_import(path_str: str) -> None:
+def _start_background_import(path_str: str, cleanup_after: bool = False) -> None:
     def worker() -> None:
-        run_import(path_str, db_path=get_db_path(), progress=PROGRESS, rebuild_analytics_fn=rebuild_materialized_analytics)
+        try:
+            run_import(path_str, db_path=get_db_path(), progress=PROGRESS, rebuild_analytics_fn=rebuild_materialized_analytics)
+        finally:
+            if cleanup_after:
+                try:
+                    Path(path_str).unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     t = threading.Thread(target=worker, daemon=True)
     t.start()
@@ -1326,7 +1333,7 @@ def api_import_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
     p = Path(payload.path.strip().strip('"'))
     if not p.exists():
         raise HTTPException(status_code=404, detail=f"文件或目录不存在: {p}")
-    _start_background_import(str(p))
+    _start_background_import(str(p), cleanup_after=False)
     return {"started": True, "path": str(p)}
 
 
@@ -1342,7 +1349,7 @@ async def api_import_upload(request: Request) -> Dict[str, Any]:
     with open(dst, "wb") as out:
         async for chunk in request.stream():
             out.write(chunk)
-    _start_background_import(str(dst))
+    _start_background_import(str(dst), cleanup_after=True)
     return {"started": True, "path": str(dst)}
 
 
