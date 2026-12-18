@@ -124,7 +124,7 @@ def _run_browser_app_mode() -> int:
         browser,
         f"--app={url}",
         f"--user-data-dir={PROFILE_DIR}",
-        "--window-size=1380,880",
+        "--start-maximized",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-features=Translate",
@@ -178,7 +178,7 @@ def _run_qt_fallback() -> int:
     web.page().setWebChannel(ch)
     web.setUrl(QUrl(url))
     win.setCentralWidget(web)
-    win.showNormal()
+    win.showMaximized()
     code = qt_app.exec()
     server.should_exit = True
     return code
