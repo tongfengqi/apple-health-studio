@@ -487,39 +487,71 @@ export function StressPage({ range, theme }: StressPageProps) {
         <div className="card-header">
           <div className="card-title">
             压力诱因对照
-            <InfoTip text="基于 1,000+ 天历史配对样本统计不同作息与活动对次日压力的真实影响。" />
+            <InfoTip text="基于历史配对样本统计不同作息与活动对次日生理指标的影响。" />
           </div>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-          {(insights?.triggers || []).map((tr: any) => (
-            <div
-              key={tr.id}
-              style={{
-                padding: 14,
-                borderRadius: 12,
-                background: "var(--bg-subtle)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>{tr.title}</div>
-                <span className="pill pill-neutral tabular">{tr.sample_counts}</span>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+          {(insights?.triggers || []).map((tr: any) => {
+            const META: Record<string, { label: string; cond: string; deltaUnit: string; deltaLabel: string; higherIsBad: boolean }> = {
+              late_bedtime: { label: "熬夜入睡", cond: ">01:00 vs ≤23:45", deltaUnit: "分", deltaLabel: "次日压力", higherIsBad: true },
+              short_sleep: { label: "睡眠不足", cond: "<6h vs ≥7.5h", deltaUnit: "分", deltaLabel: "次日压力", higherIsBad: true },
+              daylight_shield: { label: "户外日照", cond: "≥30m vs <15m", deltaUnit: "分", deltaLabel: "次日压力", higherIsBad: true },
+              exercise_recovery: { label: "中度运动", cond: "300–650 kcal", deltaUnit: "%", deltaLabel: "次日恢复", higherIsBad: false },
+            };
+            const m = META[tr.id] || { label: tr.title, cond: "", deltaUnit: "", deltaLabel: "影响", higherIsBad: true };
+            const val = Number(tr.impact_score ?? 0);
+            const isBad = m.higherIsBad ? val > 0.5 : val < -0.5;
+            const isGood = m.higherIsBad ? val < -0.5 : val > 0.5;
+            const deltaColor = isBad ? "var(--accent-stress)" : isGood ? "var(--accent-emerald)" : "var(--text-primary)";
+
+            return (
+              <div
+                key={tr.id}
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: 12,
+                  background: "var(--bg-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 13.5, fontWeight: 700 }}>{m.label}</span>
+                  <span className="pill pill-neutral tabular" style={{ fontSize: 11 }}>{m.cond}</span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                  <span className="tabular" style={{ fontSize: 24, fontWeight: 700, color: deltaColor, lineHeight: 1.1 }}>
+                    {val > 0 ? `+${val}` : val}
+                  </span>
+                  <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {m.deltaUnit} · {m.deltaLabel}
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--border-hairline)", paddingTop: 8 }}>
+                  {(tr.metrics || []).map((item: any, idx: number) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: 12,
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <span>{item.name.replace("次日", "").replace("夜间", "")}</span>
+                      <span className="tabular">
+                        <b style={{ color: "var(--text-primary)" }}>{item.a}</b>
+                        <span style={{ color: "var(--text-muted)" }}> / {item.b} {item.unit}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                {tr.conclusion}
-              </div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 2 }}>
-                {(tr.metrics || []).map((m: any, idx: number) => (
-                  <div key={idx} style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                    {m.name}: <b className="tabular" style={{ color: "var(--text-primary)" }}>{m.a}</b> vs{" "}
-                    <span className="tabular">{m.b}</span> {m.unit}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </>
