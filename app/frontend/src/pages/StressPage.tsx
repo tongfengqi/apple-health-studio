@@ -416,71 +416,69 @@ export function StressPage({ range, theme }: StressPageProps) {
         />
       </div>
 
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">
-              压力与 HRV 趋势
-              <InfoTip text="点击任意日期可切换右侧全天心率波形。" />
-            </div>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            压力与 HRV 趋势
+            <InfoTip text="点击任意日期可联动下方 24h 心率波形。" />
           </div>
-          <EChart
-            option={stressSeriesOption}
-            height={275}
-            theme={theme}
-            onChartClick={(p) => {
-              if (p?.name) setSelectedDay(p.name);
-            }}
-          />
         </div>
+        <EChart
+          option={stressSeriesOption}
+          height={340}
+          theme={theme}
+          onChartClick={(p) => {
+            if (p?.name) setSelectedDay(p.name);
+          }}
+        />
+      </div>
 
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">
-              24h 心率
-              <InfoTip text="蓝色区为运动时段，紫色区为睡眠时段，虚线为日间静坐心率唤醒阈值。" />
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <button
-                className="icon-btn"
-                style={{ width: 28, height: 28 }}
-                title="前一天"
-                onClick={() => setSelectedDay((d) => shiftDay(d, -1))}
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <input
-                type="date"
-                className="input tabular"
-                value={selectedDay}
-                max={latest?.day || undefined}
-                onChange={(e) => {
-                  if (e.target.value) setSelectedDay(e.target.value);
-                }}
-                style={{ width: 132, padding: "4px 8px", fontSize: 12 }}
-              />
-              <button
-                className="icon-btn"
-                style={{ width: 28, height: 28 }}
-                title="后一天"
-                disabled={Boolean(latest?.day && selectedDay >= latest.day)}
-                onClick={() => setSelectedDay((d) => shiftDay(d, 1))}
-              >
-                <ChevronRight size={14} />
-              </button>
-              {dSum?.stress_score != null && (
-                <span
-                  className={`pill tabular ${
-                    dSum.stress_score >= 70 ? "pill-rose" : dSum.stress_score >= 55 ? "pill-amber" : "pill-emerald"
-                  }`}
-                >
-                  {dSum.stress_score} · {dSum.stress_level}
-                </span>
-              )}
-            </div>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            24h 心率
+            <InfoTip text="蓝色区为运动时段，紫色区为睡眠时段，虚线为日间静坐心率唤醒阈值。" />
           </div>
-          <EChart option={intradayOption} height={275} theme={theme} />
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              title="前一天"
+              onClick={() => setSelectedDay((d) => shiftDay(d, -1))}
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <input
+              type="date"
+              className="input tabular"
+              value={selectedDay}
+              max={latest?.day || undefined}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDay(e.target.value);
+              }}
+              style={{ width: 132, padding: "4px 8px", fontSize: 12 }}
+            />
+            <button
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              title="后一天"
+              disabled={Boolean(latest?.day && selectedDay >= latest.day)}
+              onClick={() => setSelectedDay((d) => shiftDay(d, 1))}
+            >
+              <ChevronRight size={14} />
+            </button>
+            {dSum?.stress_score != null && (
+              <span
+                className={`pill tabular ${
+                  dSum.stress_score >= 70 ? "pill-rose" : dSum.stress_score >= 55 ? "pill-amber" : "pill-emerald"
+                }`}
+              >
+                {dSum.stress_score} · {dSum.stress_level}
+              </span>
+            )}
+          </div>
         </div>
+        <EChart option={intradayOption} height={280} theme={theme} />
       </div>
 
       <div className="card">
