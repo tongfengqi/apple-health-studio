@@ -55,7 +55,7 @@ export const api = {
   importUpload: (file: File) =>
     request<any>("/api/import/upload", {
       method: "POST",
-      headers: { "X-Filename": file.name },
+      headers: { "X-Filename": encodeURIComponent(file.name) },
       body: file,
     }),
   importStatus: () => request<any>("/api/import/status"),

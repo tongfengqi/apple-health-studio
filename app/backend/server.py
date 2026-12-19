@@ -1341,7 +1341,9 @@ def api_import_local_path(payload: LocalPathPayload) -> Dict[str, Any]:
 async def api_import_upload(request: Request) -> Dict[str, Any]:
     if PROGRESS.running:
         raise HTTPException(status_code=409, detail="当前已有数据导入任务正在执行")
-    filename = request.headers.get("x-filename", "export.zip")
+    from urllib.parse import unquote
+
+    filename = unquote(request.headers.get("x-filename", "export.zip"))
     suffix = Path(filename).suffix or ".zip"
     tmp_dir = Path(tempfile.gettempdir()) / "vitalis_uploads"
     tmp_dir.mkdir(parents=True, exist_ok=True)
